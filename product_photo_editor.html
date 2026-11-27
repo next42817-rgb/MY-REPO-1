@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luxury Product Photo Editor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4eee4;color:#29251f;font:15px Arial,sans-serif}
+header{background:#29251f;color:white;padding:22px;text-align:center}header h1{font:32px Georgia,serif;margin:0 0 6px}
+main{max-width:1150px;margin:24px auto;padding:0 15px;display:grid;grid-template-columns:290px 1fr;gap:18px}
+.panel,.editor{background:white;border:1px solid #e5ddd1;border-radius:14px;padding:18px;min-width:0}
+label{display:block;margin:14px 0 7px;font-weight:bold;font-size:13px}input[type=range]{width:100%}
+button{border:0;border-radius:8px;background:#98703d;color:white;padding:10px 13px;margin:3px;cursor:pointer;font-weight:bold}
+button.alt{background:#e9e1d6;color:#40382e}.colors{display:flex;flex-wrap:wrap;gap:8px}.swatch{width:34px;height:34px;border:2px solid #ddd;border-radius:7px;margin:0;padding:0}
+.canvasbox{min-height:420px;background:#eee;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:10px;overflow:auto}
+canvas{max-width:100%;height:auto;touch-action:none;cursor:crosshair}
+small,p{color:#756d62;line-height:1.5}.row{display:flex;flex-wrap:wrap;gap:5px}
+@media(max-width:760px){main{grid-template-columns:1fr}.canvasbox{min-height:300px}}
+</style>
+</head>
+<body>
+<header><h1>Luxury Product Photo Editor</h1><p style="color:#e3d9cc;margin:0">Edit product photos while preserving original product details</p></header>
+<main>
+<section class="panel">
+<h3>1. Upload photo</h3><input id="upload" type="file" accept="image/*">
+<p><small>Choose a JPG, PNG or WEBP image. It stays on your device.</small></p>
+<hr>
+<h3>2. Background</h3>
+<div class="colors">
+<button class="swatch" style="background:#e8d8bd" title="Beige" onclick="setBG('#e8d8bd')"></button>
+<button class="swatch" style="background:#fffaf0" title="Cream" onclick="setBG('#fffaf0')"></button>
+<button class="swatch" style="background:#fff" title="White" onclick="setBG('#ffffff')"></button>
+<button class="swatch" style="background:#292522" title="Dark" onclick="setBG('#292522')"></button>
+<button class="swatch" style="background:#dce7e2" title="Sage" onclick="setBG('#dce7e2')"></button>
+<button class="swatch" style="background:#dce6f2" title="Blue" onclick="setBG('#dce6f2')"></button>
+</div>
+<label>Custom background</label><input id="customBG" type="color" value="#e8d8bd">
+<label>Background style</label><select id="texture"><option value="plain">Plain</option><option value="gradient">Soft gradient</option></select>
+<hr>
+<h3>3. Manual background eraser</h3>
+<p><small>Choose Erase and paint over the background. Choose Restore to paint back areas accidentally erased. Work slowly around product edges.</small></p>
+<label>Brush size: <span id="brushVal">35</span></label><input id="brush" type="range" min="5" max="150" value="35">
+<div class="row"><button id="erase">Erase</button><button id="restore" class="alt">Restore</button><button id="undo" class="alt">Undo</button><button id="reset" class="alt">Reset</button></div>
+<hr>
+<h3>4. Adjust image</h3>
+<label>Brightness: <span id="brightnessVal">100</span>%</label><input id="brightness" type="range" min="50" max="150" value="100">
+<label>Contrast: <span id="contrastVal">100</span>%</label><input id="contrast" type="range" min="50" max="150" value="100">
+<label>Saturation: <span id="saturationVal">100</span>%</label><input id="saturation" type="range" min="0" max="200" value="100">
+<p><button id="download" disabled>Download edited PNG</button></p>
+<p><small>Manual erasing only: pixels you keep come from the original photo. This editor does not redraw the product with generative AI.</small></p>
+</section>
+<section class="editor">
+<h3>Photo preview</h3>
+<div class="canvasbox"><canvas id="canvas" width="900" height="650"></canvas></div>
+<p id="status">Upload a photo to begin.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),canvas=$("canvas"),ctx=canvas.getContext("2d");
+let original=null,mask=document.createElement("canvas"),maskCtx=mask.getContext("2d"),W=0,H=0,bg="#e8d8bd",mode="erase",drawing=false,last=null,history=[];
+function status(s){$("status").textContent=s}
+function setBG(c){bg=c;$("customBG").value=c;render()}
+$("customBG").addEventListener("input",e=>{bg=e.target.value;render()});
+$("texture").addEventListener("change",render);
+$("upload").addEventListener("change",e=>{
+ const file=e.target.files[0];if(!file)return;const url=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{original=im;W=im.naturalWidth;H=im.naturalHeight;mask.width=W;mask.height=H;maskCtx=mask.getContext("2d");resetMask();$("download").disabled=false;status(`Loaded ${file.name} (${W} × ${H}). Select Erase and paint over the background.`);URL.revokeObjectURL(url)};
+ im.onerror=()=>status("Could not open this image.");im.src=url;
+});
+function resetMask(){if(!original)return;maskCtx.clearRect(0,0,W,H);maskCtx.fillStyle="#fff";maskCtx.fillRect(0,0,W,H);history=[];render()}
+function saveHistory(){history.push(maskCtx.getImageData(0,0,W,H));if(history.length>10)history.shift()}
+function setMode(m){mode=m;$("erase").style.outline=m==="erase"?"3px solid #d7bd96":"none";$("restore").style.outline=m==="restore"?"3px solid #d7bd96":"none"}
+$("erase").onclick=()=>setMode("erase");$("restore").onclick=()=>setMode("restore");
+$("brush").oninput=e=>$("brushVal").textContent=e.target.value;
+function point(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/canvas.width,y:(e.clientY-r.top)*H/canvas.height}}
+function paint(a,b){maskCtx.save();maskCtx.lineCap="round";maskCtx.lineJoin="round";maskCtx.lineWidth=+$("brush").value;maskCtx.globalCompositeOperation=mode==="erase"?"destination-out":"source-over";maskCtx.strokeStyle="#fff";maskCtx.beginPath();maskCtx.moveTo(a.x,a.y);maskCtx.lineTo(b.x,b.y);maskCtx.stroke();maskCtx.restore()}
+canvas.addEventListener("pointerdown",e=>{if(!original)return;drawing=true;saveHistory();last=point(e);canvas.setPointerCapture(e.pointerId);paint(last,last);render()});
+canvas.addEventListener("pointermove",e=>{if(!drawing)return;const p=point(e);paint(last,p);last=p;render()});
+function stop(){drawing=false;last=null}canvas.addEventListener("pointerup",stop);canvas.addEventListener("pointercancel",stop);
+$("undo").onclick=()=>{if(history.length){maskCtx.putImageData(history.pop(),0,0);render()}};
+$("reset").onclick=resetMask;
+function drawBG(c){if($("texture").value==="gradient"){const g=c.createLinearGradient(0,0,W,H);g.addColorStop(0,bg);g.addColorStop(1,bg);c.fillStyle=g}else c.fillStyle=bg;c.fillRect(0,0,W,H)}
+function makeOutput(){const out=document.createElement("canvas");out.width=W;out.height=H;const o=out.getContext("2d");drawBG(o);const fg=document.createElement("canvas");fg.width=W;fg.height=H;const f=fg.getContext("2d");f.filter=`brightness(${$("brightness").value}%) contrast(${$("contrast").value}%) saturate(${$("saturation").value}%)`;f.drawImage(original,0,0,W,H);f.filter="none";f.globalCompositeOperation="destination-in";f.drawImage(mask,0,0);o.drawImage(fg,0,0);return out}
+function render(){if(!original)return;const out=makeOutput(),maxW=Math.max(260,document.querySelector(".canvasbox").clientWidth-20),s=Math.min(maxW/W,650/H,1);canvas.width=Math.round(W*s);canvas.height=Math.round(H*s);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(out,0,0,canvas.width,canvas.height)}
+["brightness","contrast","saturation"].forEach(id=>$(id).addEventListener("input",()=>{$(id+"Val").textContent=$(id).value;render()}));
+$("download").onclick=()=>{if(!original)return;const a=document.createElement("a");a.download="edited_product.png";a.href=makeOutput().toDataURL("image/png");a.click();status("PNG download started.")};
+window.addEventListener("resize",render);
+</script>
+</body>
+</html>
